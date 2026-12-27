@@ -342,7 +342,8 @@ mod tests {
         let error = client
             .query("select * from definitely_missing_table_xyz")
             .unwrap_err();
-        assert!(error.to_string().contains("postgres:"));
+        let error = error.to_string();
+        assert!(error.contains("postgres:") && error.contains("definitely_missing_table_xyz"), "{error}");
         let rows = client.query("select 'ok'").unwrap();
         assert_eq!(rows[0].values[0].as_deref(), Some("ok"));
     }
@@ -397,6 +398,36 @@ mod tests {
         assert_eq!(rows[0].values[0].as_deref(), Some("ok"));
         let rows = client.query("select 'still ok'").unwrap();
         assert_eq!(rows[0].values[0].as_deref(), Some("still ok"));
+    }
+
+    #[test]
+    fn a_missing_value_is_none_and_an_empty_one_is_not() {
+        let mut client = test_client();
+        let expected = vec![Some("a".to_string()), None, Some(String::new()), Some("b".to_string()), None];
+        assert_eq!(client.query("select 'a', null, '', 'b', null").unwrap()[0].values, expected);
+        let asked = client.query_params("select $1, null, $2, $3, nullif($1, 'a')", &["a", "", "b"]).unwrap();
+        assert_eq!(asked[0].values, expected);
+    }
+
+    #[test]
+    fn a_broken_row_is_an_error() {
+        let whole = [0, 2, 0, 0, 0, 1, b'a', 0, 0, 0, 0];
+        assert_eq!(parse_data_row(&whole).unwrap().values, vec![Some("a".to_string()), Some(String::new())]);
+        assert_eq!(parse_data_row(&[0, 0]).unwrap().values, Vec::new());
+        for end in 0..whole.len() {
+            assert!(parse_data_row(&whole[..end]).is_err(), "cut off at {end}");
+        }
+        assert!(parse_data_row(&[255, 255]).is_err(), "fewer than no columns");
+        assert!(parse_data_row(&[0, 1, 0, 0, 0, 1, 0xff]).is_err(), "not UTF-8");
+    }
+
+    #[test]
+    fn an_error_shows_the_servers_own_words() {
+        assert_eq!(error_text(b"SERROR\0C42P01\0Mno such table\0\0"), "no such table");
+        assert_eq!(error_text(b"Mfirst\0"), "first");
+        for odd in [b"".as_slice(), b"\0", b"SERROR\0\0", b"SERROR\0\0Mhidden\0", b"Mno end"] {
+            assert_eq!(error_text(odd), "server error", "{odd:?}");
+        }
     }
 
     // A fake server over loopback, for login rules a real server would
@@ -710,5 +741,73 @@ mod tests {
             allow_md5: false,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn a_password_is_sent_as_it_is_only_when_allowed() {
+        let (port, server) = fake::server(|stream| {
+            fake::auth(stream, 3, &[]);
+            let (tag, password) = fake::read(stream).unwrap();
+            fake::ready(stream);
+            [vec![tag], password].concat()
+        });
+        let mut config = fake::config(port, "pw");
+        config.allow_cleartext = true;
+        assert!(Client::connect(&config).is_ok());
+        assert_eq!(server.join().unwrap(), b"ppw\0");
+    }
+
+    #[test]
+    fn a_server_cannot_ask_for_the_password_twice() {
+        for code in [3, 5, 10] {
+            let (port, server) = fake::server(move |stream| {
+                fake::auth(stream, 3, &[]);
+                fake::read(stream).unwrap();
+                fake::auth(stream, code, b"saltSCRAM-SHA-256\0\0");
+                fake::rest(stream)
+            });
+            let mut config = fake::config(port, "pw");
+            config.allow_cleartext = true;
+            config.allow_md5 = true;
+            let error = Client::connect(&config).err().unwrap();
+            assert!(error.to_string().contains("auth method changed"), "{code}: {error}");
+            assert!(server.join().unwrap().is_empty(), "the client sent something");
+        }
+    }
+
+    /// The server stops in the middle of a login, of an answer, and of
+    /// reading what the client sends.
+    #[test]
+    fn a_silent_server_does_not_hold_up_the_caller() {
+        let started = std::time::Instant::now();
+        let quick = |port| Config { timeout: Duration::from_millis(200), ..fake::config(port, "") };
+        let (port, silent) = fake::server(|stream| fake::rest(stream));
+        assert!(matches!(Client::connect(&quick(port)), Err(Error::Io(_))));
+        silent.join().unwrap();
+
+        let (port, half) = fake::server(|stream| {
+            fake::ready(stream);
+            fake::read(stream).unwrap();
+            fake::send(stream, b'C', b"SELECT 1\0");
+            fake::rest(stream)
+        });
+        let mut client = Client::connect(&quick(port)).unwrap();
+        assert!(matches!(client.query("select 1"), Err(Error::Io(_))));
+        drop(client);
+        half.join().unwrap();
+
+        let (given_up, wait) = std::sync::mpsc::channel();
+        let (port, busy) = fake::server(move |stream| {
+            fake::ready(stream);
+            let _ = wait.recv_timeout(Duration::from_secs(20));
+            Vec::new()
+        });
+        let mut client = Client::connect(&quick(port)).unwrap();
+        // More than the connection's buffers hold.
+        let long = "x".repeat(64 << 20);
+        assert!(matches!(client.query(&long), Err(Error::Io(_))));
+        given_up.send(()).unwrap();
+        busy.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(15), "it waited until the server was gone");
     }
 }
