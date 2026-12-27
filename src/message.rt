@@ -175,6 +175,15 @@ mod tests {
     }
 
     #[test]
+    fn the_first_message_names_the_user_and_the_database() {
+        let mut out = Vec::new();
+        write_startup(&mut out, "ana", "notes").unwrap();
+        let mut expected = vec![0, 0, 0, 33, 0, 3, 0, 0];
+        expected.extend_from_slice(b"user\0ana\0database\0notes\0\0");
+        assert_eq!(out, expected);
+    }
+
+    #[test]
     fn extended_query_sends_values_apart_from_the_sql() {
         let mut out = Vec::new();
         write_extended_query(&mut out, "select $1", &["a'b"]).unwrap();
@@ -201,6 +210,7 @@ mod tests {
     fn extended_query_caps_the_parameter_count() {
         let params = vec![""; MAX_PARAMS + 1];
         let mut out = Vec::new();
+        write_extended_query(&mut out, "select 1", &params[1..]).unwrap();
         let error = write_extended_query(&mut out, "select 1", &params).unwrap_err();
         assert_eq!(error.to_string(), "postgres protocol: too many query parameters");
     }

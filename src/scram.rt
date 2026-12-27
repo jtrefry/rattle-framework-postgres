@@ -213,7 +213,8 @@ mod tests {
 
     #[test]
     fn verify_before_client_final_is_refused() {
-        assert!(client().verify_server_final(&format!("v={PG_SIGNATURE}")).is_err());
+        let error = client().verify_server_final(&format!("v={PG_SIGNATURE}")).unwrap_err();
+        assert!(error.to_string().contains("scram state"), "{error}");
     }
 
     #[test]

@@ -744,6 +744,32 @@ mod tests {
     }
 
     #[test]
+    fn an_md5_answer_depends_on_the_salt() {
+        // Computed with Python's hashlib.
+        assert_eq!(md5_password("ana", "secret", &[1, 2, 3, 4]), "md58f8b530763ed9afcdb2cb65189075c56");
+        assert_ne!(md5_password("ana", "secret", &[1, 2, 3, 5]), "md58f8b530763ed9afcdb2cb65189075c56");
+    }
+
+    #[test]
+    fn the_message_is_found_among_the_parts_of_an_error() {
+        assert_eq!(error_text(b"SERROR\0C42P01\0Mno such table\0\0"), "no such table");
+        // Nothing counts after the end, and a part that is cut off does not either.
+        for broken in [&b""[..], b"\0", b"\0x\0Mlate\0\0", b"SERROR\0\0", b"Mcut"] {
+            assert_eq!(error_text(broken), "server error");
+        }
+    }
+
+    #[test]
+    fn a_silent_server_is_given_up() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut config = fake::config(listener.local_addr().unwrap().port(), "secret");
+        config.timeout = Duration::from_millis(100);
+        let begun = std::time::Instant::now();
+        assert!(Client::connect(&config).is_err());
+        assert!(begun.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
     fn a_password_is_sent_as_it_is_only_when_allowed() {
         let (port, server) = fake::server(|stream| {
             fake::auth(stream, 3, &[]);
