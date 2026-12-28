@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: MIT
+
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- A text with each `'` (39) written twice. In SQL that stands for one `'` in
+-- the text, so none of them ends the literal.
+abbrev pub doubled : List ℕ → List ℕ
+doubled [] = []
+doubled (byte ∷ rest) = cond (eqb byte 39) [ 39, 39 ] [ byte ] ++ doubled rest

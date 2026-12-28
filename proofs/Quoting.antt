@@ -1,0 +1,32 @@
+-- SPDX-License-Identifier: MIT
+
+from RattleGenerated.Prelude use ThisTarget
+mod Quoting {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Text.Utf8 use encode
+use Rattle.postgres.crate.needs {𝓁} as needs
+from Rattle.postgres.specs use doubled
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use refl, ◌≡◌
+
+doubled-append : (a b : List ℕ) → doubled (a ++ b) ≡ doubled a ++ doubled b
+doubled-append [] _ = refl
+doubled-append (_ ∷ a) b = grind only (doubled-append a b)
+
+-- No other character has the byte 39 in it.
+doubled-encode : (c : ℕ) → c ≢ 39 → doubled (encode c) ≡ encode c
+doubled-encode c other = grind
+
+pub client-quote_literal-loop-c-preserved : needs.client-quote_literal-loop-c-preserved-goal
+client-quote_literal-loop-c-preserved k =
+    let c = k.in-Some.field-0 in
+    let split = doubled-append (encode c) k.borrow-next.new in
+    elim k.if-c-eq39.branch [
+      | inl way ↦ grind (with_elements, append_assoc, split, way.if-c-eq39.is, way.push-then-c-eq39.ensures.value, way.out-is)
+      | inr way ↦ grind (with_elements, append_assoc, split, doubled-encode c way.if-c-eq39.is, way.out-is)
+    ]
+
+pub client-quote_literal-returns : needs.client-quote_literal-returns-goal
+client-quote_literal-returns k = grind (with_elements, append-nil k.loop-c.out)
