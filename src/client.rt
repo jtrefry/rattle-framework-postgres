@@ -3,9 +3,10 @@
 //! PostgreSQL TCP client.
 
 use std::io::{BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
-use base::{base64, hex, random_bytes};
+use base::{base64, hex, random_bytes, Moment};
 
 use crate::config::Config;
 use crate::error::Error;
@@ -23,6 +24,26 @@ pub struct Row {
     pub values: Vec<Option<String>>,
 }
 
+/// Connect to the first of `addresses` that answers. All of them together get
+/// `limit`: one that is silent takes only its share, and leaves time for the
+/// others. A name such as `localhost` often has two, `::1` and `127.0.0.1`, and
+/// a server may listen on one of them only.
+fn reach(addresses: &[SocketAddr], limit: Duration) -> Result<TcpStream, Error> {
+    let until = Moment::now().after(limit);
+    let mut last = Error::Protocol("host has no address");
+    let mut others = addresses.len();
+    for address in addresses {
+        let share = until.since(Moment::now()).checked_div(u32::try_from(others).unwrap_or(1)).unwrap_or(limit);
+        others = others.saturating_sub(1);
+        // No time at all is an error of another kind.
+        match TcpStream::connect_timeout(address, share.max(Duration::from_millis(1))) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = Error::Io(error),
+        }
+    }
+    Err(last)
+}
+
 /// Connected PostgreSQL session.
 pub struct Client {
     stream: BufReader<TcpStream>,
@@ -31,11 +52,8 @@ pub struct Client {
 impl Client {
     /// Connect and authenticate.
     pub fn connect(config: &Config) -> Result<Client, Error> {
-        let address = (config.host.as_str(), config.port)
-            .to_socket_addrs()?
-            .next()
-            .ok_or(Error::Protocol("host has no address"))?;
-        let stream = TcpStream::connect_timeout(&address, config.timeout)?;
+        let addresses: Vec<SocketAddr> = (config.host.as_str(), config.port).to_socket_addrs()?.collect();
+        let stream = reach(&addresses, config.timeout)?;
         stream.set_read_timeout(Some(config.timeout))?;
         stream.set_write_timeout(Some(config.timeout))?;
         let writer = stream.try_clone()?;
@@ -307,7 +325,21 @@ pub fn bind_params(sql: &str, params: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::net::TcpListener;
+
+    #[test]
+    fn a_name_with_two_addresses_is_reached_at_the_one_that_answers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap();
+        // Nobody listens there any more.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let limit = Duration::from_secs(5);
+        for addresses in [&[open][..], &[closed, open], &[open, closed], &[closed, closed, open]] {
+            assert_eq!(reach(addresses, limit).unwrap().peer_addr().unwrap(), open, "{addresses:?}");
+        }
+        assert!(matches!(reach(&[closed, closed], limit), Err(Error::Io(_))));
+        assert!(reach(&[], limit).is_err());
+    }
 
     #[test]
     fn bind_params_quotes_values() {
