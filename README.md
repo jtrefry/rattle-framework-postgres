@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#the-design">The design</a> · <a href="#an-example">Example</a> · <a href="#what-is-included">What is included</a> · <a href="#add-it-to-your-app">Add it to your app</a> · <a href="https://github.com/jtrefry/rattle-framework">All libraries</a>
+  <a href="#the-design">The design</a> · <a href="#an-example">Example</a> · <a href="#what-is-included">What is included</a> · <a href="#how-do-i-add-this-library-to-my-app">How do I add this library to my app?</a> · <a href="https://github.com/jtrefry/rattle-framework">All libraries</a>
 </p>
 
 ## The design
@@ -96,17 +96,19 @@ The library uses SCRAM-SHA-256, PostgreSQL's standard way to check a password wi
 
 If you do not set a password, the library connects only if the database does not ask for one.
 
-## Add it to your app
+## How do I add this library to my app?
 
-If you created your app with [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md), run this in the app's folder:
+You can add this library in two ways. If you created the app with [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md), a script adds the library for you. If you set up the app by hand, you clone this library and tell Bazel where that folder is. [Start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) has the shared instructions for cloning a library and for using the unofficial community registry. The Bazel module for this library is `rattle_framework_postgres`.
+
+If the script created your app, run this command in the app's folder:
 
 ```sh
 python3 libs/rattle-framework/scripts/app.py add postgres
 ```
 
-It also adds any other libraries that this one needs.
+The script also adds any other libraries that this one needs.
 
-If you set up your app by hand, add this to `MODULE.bazel`, and add `@rattle_framework_postgres//:postgres` to the `deps` in `BUILD.bazel`:
+If you set up the app by hand, clone this library next to the app. Then add this to `MODULE.bazel`, and add `@rattle_framework_postgres//:postgres` to the `deps` in `BUILD.bazel`:
 
 ```
 bazel_dep(name = "rattle_framework_postgres")
@@ -116,7 +118,7 @@ local_path_override(
 )
 ```
 
-For the shared registry and clone instructions, see [Start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md). This library's module is `rattle_framework_postgres`.
+Add the other libraries that this one needs in the same way, using the shared instructions on that start page.
 
 ## Run the example yourself
 
