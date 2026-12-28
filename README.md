@@ -118,7 +118,7 @@ local_path_override(
 )
 ```
 
-Add the other libraries that this one needs in the same way, using the shared instructions on that start page.
+Add `rattle-framework-base` and `rattle-framework-crypto` in the same way, using the shared instructions on [Start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md).
 
 ## Run the example yourself
 
