@@ -7,6 +7,8 @@
 - Keep this library minimal. Leave names and layout ready to grow.
 - Use the Rust dialect and Bazel. Start each file with `SPDX-License-Identifier: MIT`. Put no copyright notice of our own on anything, and keep every notice of an outside project.
 - Return `Result` from connect, IO, and query.
+- A host can have several addresses. Try each of them, all within one time limit. A test has a first address where nobody listens.
+- `quote_literal` is proved to double every quote and to change nothing else. Anything else that puts text into SQL needs such a contract, or sends the text as a parameter.
 - Write unit tests and IO tests. A change is done when `bazel test //...` passes.
 - `scripts/mutate.sh` removes one protection of the login at a time, and expects a test to fail. CI runs it. If you change a line that it looks for, it says `NOT APPLIED`: change the script too.
 - Point the README at [rattle-framework-api](https://github.com/jtrefry/rattle-framework-api).
