@@ -222,10 +222,11 @@ fn offers_scram_sha_256(list: &[u8]) -> bool {
 }
 
 fn write_sasl_initial<W: Write>(writer: &mut W, client_first: &str) -> Result<(), Error> {
+    let length = i32::try_from(client_first.len()).map_err(|_| Error::Protocol("message too large"))?;
     let mut payload = Vec::new();
     payload.extend_from_slice(b"SCRAM-SHA-256");
     payload.push(0);
-    payload.extend_from_slice(&(client_first.len() as i32).to_be_bytes());
+    payload.extend_from_slice(&length.to_be_bytes());
     payload.extend_from_slice(client_first.as_bytes());
     crate::message::write_message(writer, b'p', &payload)
 }
