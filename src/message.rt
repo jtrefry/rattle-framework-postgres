@@ -18,6 +18,27 @@ pub struct Backend {
     pub payload: Vec<u8>,
 }
 
+/// The longest payload that a message can have: its length is an `i32`, and
+/// counts its own four bytes too.
+const MOST_SENT: usize = 2_147_483_643;
+
+/// The length that goes in front of a payload of `bytes` bytes. A longer one is
+/// refused. Its length would wrap, and the server would read the rest of it as
+/// messages of their own.
+fn message_length(bytes: usize) -> Result<u32, Error>
+    ensures {
+        elim result [
+          | Ok length ↦ (length ≡ bytes + 4) × length < 2147483648
+          | Err _ ↦ 2147483643 < bytes
+        ]
+    }
+{
+    if bytes > MOST_SENT {
+        return Err(Error::Protocol("message too large"));
+    }
+    Ok(bytes as u32 + 4)
+}
+
 /// Write a startup packet.
 pub fn write_startup<W: Write>(
     writer: &mut W,
@@ -30,7 +51,7 @@ pub fn write_startup<W: Write>(
     push_pair(&mut body, "database", database);
     body.push(0);
     let mut packet = Vec::new();
-    packet.extend_from_slice(&((body.len() + 4) as i32).to_be_bytes());
+    packet.extend_from_slice(&message_length(body.len())?.to_be_bytes());
     packet.extend_from_slice(&body);
     writer.write_all(&packet)?;
     Ok(())
@@ -38,9 +59,10 @@ pub fn write_startup<W: Write>(
 
 /// Write a tagged frontend message.
 pub fn write_message<W: Write>(writer: &mut W, tag: u8, payload: &[u8]) -> Result<(), Error> {
+    let length = message_length(payload.len())?;
     let mut packet = Vec::with_capacity(payload.len() + 5);
     packet.push(tag);
-    packet.extend_from_slice(&((payload.len() + 4) as i32).to_be_bytes());
+    packet.extend_from_slice(&length.to_be_bytes());
     packet.extend_from_slice(payload);
     writer.write_all(&packet)?;
     Ok(())
@@ -213,6 +235,17 @@ mod tests {
         write_extended_query(&mut out, "select 1", &params[1..]).unwrap();
         let error = write_extended_query(&mut out, "select 1", &params).unwrap_err();
         assert_eq!(error.to_string(), "postgres protocol: too many query parameters");
+    }
+
+    #[test]
+    fn a_message_whose_length_does_not_fit_is_refused() {
+        assert_eq!(message_length(0).unwrap(), 4);
+        assert_eq!(message_length(2_147_483_643).unwrap(), 2_147_483_647);
+        // The first that is too long, then those whose length would wrap to 0
+        // and to 8, and the longest there can be.
+        for bytes in [2_147_483_644, 4_294_967_292, 4_294_967_300, usize::MAX] {
+            assert_eq!(message_length(bytes).unwrap_err().to_string(), "postgres protocol: message too large", "{bytes}");
+        }
     }
 
     #[test]

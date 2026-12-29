@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: MIT
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.postgres.crate.given use client-quote_literal-given
+from Rattle.postgres.specs use doubled
+from std.List use ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- What is written, and the rest of the text with its quotes doubled, are always the same together.
+abbrev pub client-quote_literal {𝓁} : client-quote_literal-given {𝓁, _}
+client-quote_literal = record {
+  loop-c = λ now. now.out ++ doubled now.c-iterator ≡ 39 ∷ doubled now.value.now;
+}
