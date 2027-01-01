@@ -43,14 +43,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jtrefry/rattle-framework-base
-          ref: 84a1e1347095d6d0e53de8f77291ebbcbdc37283
+          ref: 52fd32a277ea76a1b3ae07ff72ddd19a372f2687
           path: rattle-framework-base
 
       - name: Check out rattle-framework-crypto
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jtrefry/rattle-framework-crypto
-          ref: 8e8a3a9028dc949b0dbf3e640219c2bf258b57a8
+          ref: acd6c589485490a8c8d21bfcf667a3bdd4b8c2b4
           path: rattle-framework-crypto
 
       - name: Install Bazelisk
@@ -129,14 +129,15 @@ jobs:
           print(f"publishing {name} {version}")
           PY
 
-      - name: Refuse to republish a seed that is already 0.4.0
+      - name: Refuse to republish a version that is already listed
         run: |
           set -euo pipefail
           name="rattle_framework_postgres"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' maraca.toml | head -1)
           latest=$(curl -fsSL "https://maraca.dev/api/v1/seeds/${name}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("latest_version",""))')
           echo "${name} latest_version ${latest}"
-          if [ "${latest}" = "0.4.0" ]; then
-            echo "${name} is already 0.4.0"
+          if [ "${latest}" = "${version}" ]; then
+            echo "${name} is already ${version}"
             exit 1
           fi
 
