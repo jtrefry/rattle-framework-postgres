@@ -1,0 +1,82 @@
+-- SPDX-License-Identifier: MIT
+
+-- Reading a text that ends with the byte 0.
+from RattleGenerated.Prelude use ThisTarget
+mod Reading {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+use Rattle.postgres.crate.needs {𝓁} as needs
+from Rattle.postgres.specs use has_zero, later, zero_at
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take
+from std.Bool use false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- What comes before the place that `zero_at` finds, and what comes after it.
+zero_splits : (bytes : List ℕ) (at : ℕ) → zero_at bytes ≡ some at
+    → (bytes ≡ take at bytes ++ 0 ∷ drop (at + 1) bytes) × (has_zero (take at bytes) ≡ false) × at < length bytes
+zero_splits [] _ found = absurd (cc only found)
+zero_splits (byte ∷ rest) zero found = grind (with_lists, found)
+zero_splits (byte ∷ rest) (suc at) found = grind (with_lists, zero_splits rest at, found)
+
+-- `zero_at` finds the end of every text that has no byte 0 of its own.
+zero_ends : (text rest : List ℕ) → has_zero text ≡ false → zero_at (text ++ 0 ∷ rest) ≡ some (length text)
+zero_ends [] _ _ = grind
+zero_ends (byte ∷ text) rest none_in = grind (zero_ends text rest, none_in)
+
+no_zero : (bytes : List ℕ) → has_zero bytes ≡ false → zero_at bytes ≡ none
+no_zero [] _ = refl
+no_zero (byte ∷ rest) none_in = grind (no_zero rest, none_in)
+
+has_zero-append : (a b : List ℕ) → has_zero (a ++ b) ≡ (has_zero a || has_zero b)
+has_zero-append [] _ = refl
+has_zero-append (byte ∷ a) b = grind (has_zero-append a b)
+
+-- A list, cut around one of its items.
+around : (bytes : List ℕ) (at : ℕ) {byte : ℕ} → get_elem? bytes at ≡ some byte
+    → (bytes ≡ take at bytes ++ byte ∷ drop (at + 1) bytes) × (take (at + 1) bytes ≡ take at bytes ++ [ byte ])
+around [] _ found = absurd (grind only found)
+around (_ ∷ _) zero found = grind (with_lists, found)
+around (_ ∷ rest) (suc at) found = grind (with_lists, around rest at, found)
+
+take_all : (bytes : List ℕ) → take (length bytes) bytes ≡ bytes
+take_all [] = refl
+take_all (_ ∷ rest) = grind (with_lists, take_all rest)
+
+drop_more : (first then : ℕ) (bytes : List ℕ) → drop (then + 1) (drop first bytes) ≡ drop (first + then + 1) bytes
+drop_more zero _ _ = grind
+drop_more (suc _) _ [] = grind (with_lists)
+drop_more (suc first) then (_ ∷ rest) = grind (with_lists, drop_more first then rest)
+
+pub message-zero_at-returns-then-bytes-eq0 : needs.message-zero_at-returns-then-bytes-eq0-goal
+message-zero_at-returns-then-bytes-eq0 k =
+    let bytes = k.args.bytes.now in
+    let at = k.loop-index.index in
+    let cut = around bytes at k.element-bytes.is in
+    grind (with_elements, cut, zero_ends (take at bytes) (drop (at + 1) bytes))
+
+pub message-zero_at-loop-index-preserved : needs.message-zero_at-loop-index-preserved-goal
+message-zero_at-loop-index-preserved k =
+    let bytes = k.args.bytes.now in
+    let at = k.loop-index.index in
+    let cut = around bytes at k.element-bytes.is in
+    grind (with_elements, cut, has_zero-append (take at bytes) [ k.element-bytes.value ])
+
+pub message-zero_at-returns : needs.message-zero_at-returns-goal
+message-zero_at-returns k = grind (with_elements, no_zero k.args.bytes.now, take_all k.args.bytes.now)
+
+pub message-read_cstr-returns-in_err-end : needs.message-read_cstr-returns-in_err-end-goal
+message-read_cstr-returns-in_err-end k = λ text rest is none_in _. grind (with_elements, is, zero_ends text rest none_in)
+
+pub message-read_cstr-checked_subslice-allowed : needs.message-read_cstr-checked_subslice-allowed-goal
+message-read_cstr-checked_subslice-allowed k = grind (with_elements, zero_splits k.in_ok-rest.field-0.now k.in_ok-end.field-0)
+
+pub message-read_cstr-returns-in_err-text : needs.message-read_cstr-returns-in_err-text-goal
+message-read_cstr-returns-in_err-text k = λ text rest is none_in right. grind (with_elements, is, right, zero_ends text rest none_in)
+
+pub message-read_cstr-returns : needs.message-read_cstr-returns-goal
+message-read_cstr-returns k =
+    grind (with_elements, zero_splits k.in_ok-rest.field-0.now k.in_ok-end.field-0,
+      drop_more k.args.offset k.in_ok-end.field-0 k.args.payload.now)

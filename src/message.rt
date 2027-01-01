@@ -157,20 +157,43 @@ pub fn read_message<R: Read>(reader: &mut R) -> Result<Backend, Error> {
 }
 
 /// Read a 32-bit big-endian integer from `payload` at `offset`.
-pub fn read_i32(payload: &[u8], offset: usize) -> Result<i32, Error> {
+pub fn read_i32(payload: &[u8], offset: usize) -> Result<i32, Error>
+    ensures {
+        elim result [
+          | Ok value ↦ (value ≡ specs.int.signed 32 (specs.bits.of_big_endian (take 4 (drop offset payload.now)))) × offset + 4 ≤ length payload.now
+          | Err _ ↦ length payload.now < offset + 4
+        ]
+    }
+{
     match payload.get(offset..) {
         Some([a, b, c, d, ..]) => Ok(i32::from_be_bytes([*a, *b, *c, *d])),
         _ => Err(Error::Protocol("short integer")),
     }
 }
 
+/// Where the first byte 0 is.
+fn zero_at(bytes: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.zero_at bytes.now }
+{
+    for index in 0..bytes.len() {
+        if bytes[index] == 0 {
+            return Some(index);
+        }
+    }
+    None
+}
+
 /// Read a C string from `payload` at `offset`. Returns the text and the next offset.
-pub fn read_cstr(payload: &[u8], offset: usize) -> Result<(String, usize), Error> {
+pub fn read_cstr(payload: &[u8], offset: usize) -> Result<(String, usize), Error>
+    ensures {
+        elim result [
+          | Ok read ↦ (drop offset payload.now ≡ read.0 ++ 0 ∷ drop read.1 payload.now) × (specs.has_zero read.0 ≡ false)
+          | Err _ ↦ (text rest : List ℕ) → drop offset payload.now ≡ text ++ 0 ∷ rest → specs.has_zero text ≡ false → specs.utf8.IsUtf8 text → ⊥
+        ]
+    }
+{
     let rest = payload.get(offset..).ok_or(Error::Protocol("short string"))?;
-    let end = rest
-        .iter()
-        .position(|byte| *byte == 0)
-        .ok_or(Error::Protocol("unterminated string"))?;
+    let end = zero_at(rest).ok_or(Error::Protocol("unterminated string"))?;
     let text = String::from_utf8(rest[..end].to_vec()).map_err(|_| Error::Protocol("utf8"))?;
     Ok((text, offset + end + 1))
 }
@@ -186,6 +209,28 @@ fn push_pair(body: &mut Vec<u8>, key: &str, value: &str) {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn a_text_ends_at_its_first_zero() {
+        let payload = b"ab\0\0cd\0e";
+        assert_eq!(read_cstr(payload, 0).unwrap(), ("ab".to_string(), 3));
+        assert_eq!(read_cstr(payload, 3).unwrap(), (String::new(), 4));
+        assert_eq!(read_cstr(payload, 4).unwrap(), ("cd".to_string(), 7));
+        for offset in [7, 8, 9, usize::MAX] {
+            assert!(read_cstr(payload, offset).is_err(), "{offset}");
+        }
+        assert!(read_cstr(b"\xff\0", 0).is_err());
+    }
+
+    #[test]
+    fn a_number_needs_four_bytes() {
+        let payload = [0, 0, 1, 2, 0xff, 0xff, 0xff, 0xfe];
+        assert_eq!(read_i32(&payload, 0).unwrap(), 258);
+        assert_eq!(read_i32(&payload, 4).unwrap(), -2);
+        for offset in [5, 8, 9, usize::MAX] {
+            assert!(read_i32(&payload, offset).is_err(), "{offset}");
+        }
+    }
 
     #[test]
     fn reads_a_ready_message() {

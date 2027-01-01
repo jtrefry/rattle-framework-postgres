@@ -1,12 +1,31 @@
 -- SPDX-License-Identifier: MIT
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌
+pub use Rattle.core.specs.Numbers.Bits as bits
+pub use Rattle.core.specs.Numbers.Int as int
+pub use Rattle.core.specs.Text.Utf8 as utf8
 from native.Bool use eqb
-from std.Bool use cond
+from std.Bool use Bool, cond, false, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
 
 -- A text with each `'` (39) written twice. In SQL that stands for one `'` in
 -- the text, so none of them ends the literal.
 abbrev pub doubled : List ℕ → List ℕ
 doubled [] = []
 doubled (byte ∷ rest) = cond (eqb byte 39) [ 39, 39 ] [ byte ] ++ doubled rest
+
+-- Whether a text has the byte 0 in it, which ends a text in a message.
+abbrev pub has_zero : List ℕ → Bool
+has_zero [] = false
+has_zero (byte ∷ rest) = eqb byte 0 || has_zero rest
+
+-- One place further on.
+abbrev pub later : Option ℕ → Option ℕ
+later none = none
+later (some at) = some (at + 1)
+
+-- Where the first byte 0 is.
+abbrev pub zero_at : List ℕ → Option ℕ
+zero_at [] = none
+zero_at (byte ∷ rest) = cond (eqb byte 0) (some 0) (later (zero_at rest))
