@@ -6,6 +6,8 @@
 //! client reached the real server. The caller must not treat the login as
 //! done until `verify_server_final` has succeeded; `verified` reports it.
 
+ghost { from text.TextBytes use bytes };
+
 use base::base64;
 use crypto::{hmac_sha256, pbkdf2_sha256, sha256, zeroize, HmacSha256, DIGEST_LEN};
 
@@ -32,15 +34,31 @@ pub struct ScramClient {
 impl ScramClient {
     /// Start a handshake with `password` and `nonce`. PostgreSQL takes the
     /// role from the startup message, so the SCRAM user name is empty.
-    pub fn new(password: &str, nonce: &str) -> ScramClient {
+    pub fn new(password: &str, nonce: &str) -> ScramClient
+        ensures {
+            (result.password ≡ password.now) × (result.client_nonce ≡ nonce.now)
+            × (result.client_first_bare ≡ bytes "n=,r=" ++ nonce.now)
+            × (result.auth_message ≡ []) × (result.verified ≡ false)
+        }
+    {
         ScramClient::start(password, nonce, "")
     }
 
-    fn start(password: &str, nonce: &str, user: &str) -> ScramClient {
+    fn start(password: &str, nonce: &str, user: &str) -> ScramClient
+        ensures {
+            (result.password ≡ password.now) × (result.client_nonce ≡ nonce.now)
+            × (result.client_first_bare ≡ bytes "n=" ++ user.now ++ bytes ",r=" ++ nonce.now)
+            × (result.auth_message ≡ []) × (result.verified ≡ false)
+        }
+    {
+        let mut client_first_bare = String::from("n=");
+        client_first_bare.push_str(user);
+        client_first_bare.push_str(",r=");
+        client_first_bare.push_str(nonce);
         ScramClient {
             password: password.as_bytes().to_vec(),
             client_nonce: nonce.to_string(),
-            client_first_bare: format!("n={user},r={nonce}"),
+            client_first_bare,
             auth_message: String::new(),
             salted: [0u8; DIGEST_LEN],
             verified: false,
@@ -49,8 +67,12 @@ impl ScramClient {
 
     /// SASL initial response, including the GS2 header. `n,,` says the
     /// client does not support channel binding, which needs TLS.
-    pub fn client_first(&self) -> String {
-        format!("n,,{}", self.client_first_bare)
+    pub fn client_first(&self) -> String
+        ensures { result ≡ bytes "n,," ++ self.now.client_first_bare }
+    {
+        let mut message = String::from("n,,");
+        message.push_str(&self.client_first_bare);
+        message
     }
 
     /// Build the client-final message from the server-first payload.
@@ -124,7 +146,9 @@ impl ScramClient {
     }
 
     /// True once the server's signature has been checked.
-    pub fn verified(&self) -> bool {
+    pub fn verified(&self) -> bool
+        ensures { result ≡ self.now.verified }
+    {
         self.verified
     }
 }

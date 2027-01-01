@@ -293,6 +293,7 @@ fn random_nonce() -> Result<String, Error> {
 }
 
 /// Escape a text value as a SQL literal.
+#[total]
 pub fn quote_literal(value: &str) -> String
     ensures { result ≡ 39 ∷ (specs.doubled value.now ++ [ 39 ]) }
 {
